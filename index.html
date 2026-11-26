@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TapeOut Circuit Explorer &amp; Verifier — X Layer</title>
+<meta name="description" content="Read-only explorer and on-chain verifier for TapeOut circuits on X Layer. List processors, evaluate circuits with eval()/step(), and prove a circuit correct by checking its full input space against a local simulation of its on-chain netlist.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap">
+    <div>
+      <h1>TapeOut Circuit Explorer <span class="amp">&amp;</span> Verifier</h1>
+      <p class="sub">Read-only developer tool for TapeOut on <strong>X Layer</strong> (chain 196). No wallet. No transactions. Every number below comes live from the X Layer RPC.</p>
+    </div>
+    <div class="netstat" id="netstat">
+      <div class="pill"><span class="dot" id="netdot"></span><span id="netlabel">Connecting…</span></div>
+      <div class="pill mono" id="blockpill">block —</div>
+      <select id="rpcsel" title="RPC endpoint">
+        <option value="https://rpc.xlayer.tech">rpc.xlayer.tech</option>
+        <option value="https://xlayerrpc.okx.com">xlayerrpc.okx.com</option>
+      </select>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section class="card explainer">
+    <h2>What this does</h2>
+    <p>TapeOut turns NAND gates into tokens and logic circuits into on-chain NFTs. The official canvas only <em>simulates</em> a circuit in your browser. This tool goes one step further: it <strong>reads the real circuit from the chain</strong> and <strong>proves it correct on-chain</strong>.</p>
+    <ol class="steps">
+      <li><strong>Explore</strong> — list every processor registered in the TapeOut factory and every circuit it holds.</li>
+      <li><strong>Evaluate</strong> — run any circuit on-chain with <code>eval()</code> / <code>step()</code> and see the real output bytes.</li>
+      <li><strong>Verify</strong> — fetch the circuit's on-chain netlist, simulate it locally, and check <em>every possible input</em> against the on-chain result. Any mismatch is shown, not hidden.</li>
+    </ol>
+    <p class="fine">Factory <code class="mono">0x1f09daefa827f02cbb40967cc91b259763760761</code> · Market <code class="mono">0xd89f358c48a7B632c9845af2a02A32eB90DD75DB</code> · Built for the X Layer TapeOut Accelerate hackathon.</p>
+  </section>
+
+  <section class="card" id="factory-card">
+    <div class="cardhead">
+      <h2>TapeOut factory <span class="badge">live from RPC</span></h2>
+      <button class="btn small" id="refresh-factory">Refresh</button>
+    </div>
+    <div class="grid2" id="factory-grid">
+      <div class="kv"><span>Factory address</span><code class="mono" id="f-addr">0x1f09daefa827f02cbb40967cc91b259763760761</code></div>
+      <div class="kv"><span>Registered processors</span><strong id="f-count">—</strong></div>
+      <div class="kv"><span>Deploy fee</span><strong id="f-deployfee">—</strong></div>
+      <div class="kv"><span>Protocol fee</span><strong id="f-protofee">—</strong></div>
+      <div class="kv"><span>Sealed (immutable)</span><strong id="f-sealed">—</strong></div>
+      <div class="kv"><span>Factory owner</span><code class="mono" id="f-owner">—</code></div>
+      <div class="kv"><span>Implementation (EIP-1967)</span><code class="mono" id="f-impl">—</code></div>
+      <div class="kv"><span>Market fee</span><strong id="f-marketfee">—</strong></div>
+    </div>
+    <p class="warn" id="factory-warn" hidden></p>
+    <p class="err" id="factory-err" hidden></p>
+  </section>
+
+  <section class="card" id="processors-card">
+    <div class="cardhead">
+      <h2>Processors</h2>
+      <div class="row">
+        <label class="lbl">Jump to #
+          <input type="number" id="proc-jump" min="0" value="0" class="num">
+        </label>
+        <button class="btn small" id="proc-load">Load 25</button>
+      </div>
+    </div>
+    <p class="fine">Each processor is its own ERC-721 contract with its own NAND/LATCH token supply. Mint price 0 means “free mint, gas only” — but only if supply is left. Click a row to inspect its circuits.</p>
+    <div class="tablewrap">
+      <table id="proc-table">
+        <thead><tr><th>#</th><th>Name</th><th>Address</th><th>Circuits</th><th>Tape-out fee</th><th>Mint price</th><th>Minted / Supply</th><th>Creator</th></tr></thead>
+        <tbody id="proc-body"><tr><td colspan="8" class="muted">Press “Load 25” to fetch processors from the factory.</td></tr></tbody>
+      </table>
+    </div>
+    <div class="row between">
+      <span class="muted" id="proc-status">Not loaded yet.</span>
+      <button class="btn small" id="proc-more" disabled>Load next 25</button>
+    </div>
+    <p class="err" id="proc-err" hidden></p>
+  </section>
+
+  <section class="card" id="circuit-card">
+    <div class="cardhead"><h2>Circuit inspector</h2></div>
+    <div class="row wrap">
+      <label class="lbl">Processor
+        <input type="text" id="ci-proc" class="mono wide" value="0x839bdd6fa7a66416a609a735e11de5411b98574e" spellcheck="false">
+      </label>
+      <label class="lbl">Circuit ID
+        <input type="number" id="ci-id" min="0" value="1" class="num">
+      </label>
+      <button class="btn" id="ci-load">Load circuit</button>
+    </div>
+    <p class="fine">Default: processor #0 (<strong>OnlyTestXLayer</strong>) circuit #1 — a 2-input / 1-output circuit with 4 NAND gates (an XOR). Try circuit IDs 1–104 on this processor.</p>
+    <div class="grid2" id="ci-grid" hidden>
+      <div class="kv"><span>Processor</span><code class="mono" id="ci-pname">—</code></div>
+      <div class="kv"><span>Circuit owner</span><code class="mono" id="ci-owner">—</code></div>
+      <div class="kv"><span>Inputs (nIn)</span><strong id="ci-nin">—</strong></div>
+      <div class="kv"><span>Outputs (nOut)</span><strong id="ci-nout">—</strong></div>
+      <div class="kv"><span>State bits (nState)</span><strong id="ci-nstate">—</strong></div>
+      <div class="kv"><span>Gates</span><strong id="ci-gates">—</strong></div>
+      <div class="kv"><span>Netlist bytes</span><strong id="ci-nlbytes">—</strong></div>
+      <div class="kv"><span>tokenURI</span><code class="mono" id="ci-uri">—</code></div>
+    </div>
+    <div id="ci-gatelist" hidden>
+      <h3>Decoded netlist <span class="muted small">— 7 bytes per NAND gate: [opcode][in1: 3 bytes][in2: 3 bytes]. Wires 0/1 are constants 0/1, inputs start at wire 2, gate <em>k</em> outputs wire 2+nIn+<em>k</em>.</span></h3>
+      <pre class="mono" id="ci-gates-pre"></pre>
+    </div>
+    <details id="ci-raw"><summary>Raw netlist (hex)</summary><pre class="mono wrap-any" id="ci-netlist-hex"></pre></details>
+    <p class="err" id="ci-err" hidden></p>
+  </section>
+
+  <section class="card" id="eval-card">
+    <div class="cardhead"><h2>Evaluator — run the circuit on-chain</h2></div>
+    <p class="fine">Calls <code>eval(circuitId, inputs)</code> (combinational) or <code>step(circuitId, state, inputs)</code> (sequential) as a read-only <code>eth_call</code>. No gas, no wallet.</p>
+    <div class="row wrap">
+      <label class="lbl">Input (hex, e.g. <code>01</code> or <code>0503</code>)
+        <input type="text" id="ev-input" class="mono wide" value="03" spellcheck="false">
+      </label>
+      <label class="lbl">State for step() (hex, optional)
+        <input type="text" id="ev-state" class="mono wide" value="" placeholder="empty" spellcheck="false">
+      </label>
+      <button class="btn" id="ev-run">eval()</button>
+      <button class="btn" id="ev-step">step()</button>
+    </div>
+    <div id="ev-out" hidden>
+      <div class="kv"><span>Output (hex)</span><code class="mono" id="ev-hex">—</code></div>
+      <div class="kv"><span>Output (bits)</span><code class="mono" id="ev-bits">—</code></div>
+      <div class="kv"><span>Output (integer)</span><strong id="ev-int">—</strong></div>
+      <div class="kv"><span>New state (step only)</span><code class="mono" id="ev-newstate">—</code></div>
+      <div class="kv"><span>RPC call</span><code class="mono wrap-any" id="ev-call">—</code></div>
+      <div class="kv"><span>Block</span><strong id="ev-block">—</strong></div>
+    </div>
+    <p class="err" id="ev-err" hidden></p>
+  </section>
+
+  <section class="card" id="verify-card">
+    <div class="cardhead"><h2>Full input-space verifier <span class="badge">the differentiator</span></h2></div>
+    <p>Load a circuit above, then verify it the way ViperX verified its risk circuits: simulate the on-chain netlist locally and compare <strong>every possible input</strong> with the on-chain <code>eval()</code> result. A circuit passes only if all inputs match.</p>
+    <div class="row wrap">
+      <label class="lbl">Mode
+        <select id="vf-mode">
+          <option value="full">Full space (nIn ≤ 10 → up to 1,024 inputs)</option>
+          <option value="sample">Sampled (1,000 random inputs, any nIn)</option>
+        </select>
+      </label>
+      <label class="lbl">Concurrency
+        <input type="number" id="vf-conc" min="1" max="20" value="10" class="num">
+      </label>
+      <button class="btn primary" id="vf-run">Verify full input space</button>
+      <button class="btn" id="vf-table">Show truth table</button>
+    </div>
+    <div id="vf-progress" hidden>
+      <div class="bar"><div id="vf-bar" style="width:0%"></div></div>
+      <p class="muted"><span id="vf-count">0</span> / <span id="vf-total">0</span> inputs checked · <span id="vf-pass">0</span> pass · <span id="vf-fail">0</span> fail · <span id="vf-elapsed">0s</span></p>
+    </div>
+    <div id="vf-result" hidden>
+      <h3 id="vf-verdict"></h3>
+      <p id="vf-summary" class="muted"></p>
+      <pre class="mono" id="vf-mismatch"></pre>
+    </div>
+    <div id="vf-truth" hidden>
+      <h3>Truth table (on-chain eval)</h3>
+      <pre class="mono" id="vf-truth-pre"></pre>
+    </div>
+    <p class="err" id="vf-err" hidden></p>
+  </section>
+
+  <section class="card" id="links-card">
+    <h2>Links &amp; notes</h2>
+    <ul>
+      <li><a href="https://tapeout.net/" target="_blank" rel="noopener">tapeout.net</a> — the official TapeOut canvas (design circuits, tape out). <a href="https://tapeout.net/#canvas" target="_blank" rel="noopener">Open canvas ↗</a></li>
+      <li><a href="https://www.okx.com/web3/explorer/xlayer" target="_blank" rel="noopener">X Layer explorer ↗</a> — verify the factory and processor contracts yourself.</li>
+      <li><a href="https://docs.viperx.site/roadmap" target="_blank" rel="noopener">ViperX docs ↗</a> — the precedent: 4 risk circuits, each verified against all 65,536 inputs before deployment.</li>
+      <li><a href="https://tapeout.work/" target="_blank" rel="noopener">tapeout.work ↗</a> — independent public TapeOut analytics terminal.</li>
+    </ul>
+    <p class="fine">How the netlist is read: each NAND gate is 7 bytes — <code>[opcode][in1: 3 bytes][in2: 3 bytes]</code>. Wires 0 and 1 are constants 0 and 1; input wires start at 2; gate <em>k</em> outputs wire <code>2 + nIn + k</code>; the circuit outputs are the last <code>nOut</code> gates' outputs, in order. Input bytes are packed LSB-first (bit 0 of byte 0 = first input); output bytes the same way. This layout was reverse-engineered from the on-chain netlist of processor #0 circuit #1 (a 4-gate XOR) and cross-checked against live <code>eval()</code> results — if a circuit's layout ever differs, the verifier will report the mismatch instead of hiding it.</p>
+    <p class="fine">Honest limits: this tool only <em>reads</em>. It cannot mint, tape out, or change anything on-chain. Sequential circuits (nState &gt; 0) can be evaluated with <code>step()</code> but full-space verification covers combinational circuits only. The TapeOut factory is still upgradeable (not sealed) — verify the implementation yourself before trusting any result for real money.</p>
+  </section>
+
+</main>
+
+<footer class="wrap fine center">
+  TapeOut Circuit Explorer &amp; Verifier · X Layer (chain 196) · Built for X Layer TapeOut Accelerate · $0 to run — read-only RPC, no wallet, no transactions.
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
